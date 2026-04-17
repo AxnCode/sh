@@ -1,0 +1,9 @@
+webssh
+*.exe
+*.test
+*.out
+.idea/
+.vscode/
+.claude/
+.DS_Store
+tmp/
