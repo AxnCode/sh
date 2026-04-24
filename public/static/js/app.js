@@ -117,10 +117,31 @@ function releaseToken(token) {
     if (!token) return;
     try { fetch('/session?token=' + encodeURIComponent(token), { method: 'DELETE', keepalive: true }); } catch (e) { }
 }
+// Token-expired / dead-connection handler. We DO NOT auto-close the tab —
+// user wants to see the state and decide (reconnect or close manually).
 function handleTokenExpired(session) {
-    showToast(session.hostname + ' 会话已过期，请重新连接', 'error');
-    var idx = sessions.indexOf(session);
-    if (idx >= 0) closeTab(idx);
+    markSessionDisconnected(session, '会话已过期或连接已断开');
+}
+
+// Mark a session disconnected: stop its timers, leave the tab visible, draw a
+// banner inside the terminal so the user knows state + how to proceed.
+function markSessionDisconnected(session, reason) {
+    if (!session || session.status === 'disconnected') return;
+    session.status = 'disconnected';
+    if (session.sysInfoTimer) { clearInterval(session.sysInfoTimer); session.sysInfoTimer = null; }
+    if (session.heartbeat) { clearInterval(session.heartbeat); session.heartbeat = null; }
+    if (session.ws) { try { session.ws.close(); } catch (e) { } session.ws = null; }
+    renderTabs();
+    renderStatusBar();
+    renderSidebarInfo();
+    showToast(session.hostname + ' ' + (reason || '连接已断开'), 'error');
+    if (session.term) {
+        var line1 = '\r\n\x1b[1;31m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\x1b[0m';
+        var line2 = '\r\n\x1b[1;31m  ⚠  ' + (reason || '连接已断开') + '\x1b[0m';
+        var line3 = '\r\n\x1b[90m     按 Ctrl+R 或右键菜单 → 重新连接；按 Esc / × 关闭此标签\x1b[0m';
+        var line4 = '\r\n\x1b[1;31m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\x1b[0m\r\n';
+        try { session.term.write(line1 + line2 + line3 + line4); } catch (e) { }
+    }
 }
 
 // ==================== Refresh-recovery ====================
@@ -221,6 +242,16 @@ function getCurrentTermThemeId() {
     return isLight ? 'github-light' : 'one-dark';
 }
 function getCurrentTermTheme() { return TERM_THEMES[getCurrentTermThemeId()]; }
+
+// Apply CSS custom properties for the saved term theme. These are inline styles
+// on <html> that get wiped on refresh — re-apply here so the terminal padding
+// / main-area background matches the xterm's internal theme after page reload.
+function applyTermThemeCSSVars() {
+    var th = getCurrentTermTheme();
+    if (!th) return;
+    document.documentElement.style.setProperty('--term-bg', th.bg);
+    document.documentElement.style.setProperty('--term-fg', th.fg);
+}
 function applyTermTheme(id) {
     if (!TERM_THEMES[id]) return;
     localStorage.setItem(TERM_THEME_KEY, id);
@@ -259,7 +290,8 @@ function createSession(hostname, port, username, sshInfo, token) {
         id: id, hostname: hostname, port: port, username: username,
         sshInfo: sshInfo, token: token,
         ws: null, term: t, fitAddon: fa, termDiv: termDiv,
-        heartbeat: null, sysInfoTimer: null, resizeObs: null
+        heartbeat: null, sysInfoTimer: null, resizeObs: null,
+        status: 'connecting'  // 'connecting' | 'connected' | 'disconnected'
     };
     session.resizeObs = new ResizeObserver(function () { reflowSession(session); });
     session.resizeObs.observe(termDiv);
@@ -313,9 +345,15 @@ function renderTabs() {
     var bar = document.getElementById('tabBar');
     bar.innerHTML = sessions.map(function (s, i) {
         var active = i === activeIdx;
-        var cls = active ? 'ssh-tab active' : 'ssh-tab';
-        var title = active ? '点击复制 IP' : '切换到此连接';
-        return '<div class="' + cls + '" onclick="onTabClick(' + i + ')" title="' + title + '">' +
+        var status = s.status || 'connecting';
+        var cls = 'ssh-tab status-' + status + (active ? ' active' : '');
+        var statusTip = ({
+            connecting: '连接中…',
+            connected: '已连接',
+            disconnected: '已断开（Ctrl+R 重连 / × 关闭）'
+        })[status] || '';
+        var title = (active ? '点击复制 IP' : '切换到此连接') + ' · ' + statusTip;
+        return '<div class="' + cls + '" onclick="onTabClick(' + i + ')" title="' + esc(title) + '">' +
             '<span class="tab-ip">' + esc(s.hostname) + '</span>' +
             '<button class="tab-close" onclick="event.stopPropagation();closeTab(' + i + ')" title="关闭" aria-label="关闭">' +
             '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button></div>';
@@ -332,6 +370,9 @@ function copyIP(ip) {
 
 // ==================== Connect / Disconnect ====================
 function connectSession(session) {
+    session.status = 'connecting';
+    renderTabs();
+    renderStatusBar();
     var proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
     var cols = session.term.cols, rows = session.term.rows;
     var wsUrl = proto + '//' + location.host + '/term?token=' + encodeURIComponent(session.token || '') + '&cols=' + cols + '&rows=' + rows;
@@ -343,6 +384,9 @@ function connectSession(session) {
     ws.onmessage = function (e) {
         if (!got) {
             got = true;
+            session.status = 'connected';
+            renderTabs();
+            renderStatusBar();
             showToast(session.hostname + ' 连接成功', 'success');
             setupAutoCopy(session);
             session.heartbeat = setInterval(function () { if (ws.readyState === 1) ws.send('ping'); }, 30000);
@@ -353,11 +397,21 @@ function connectSession(session) {
         }
         session.term.write(e.data);
     };
-    ws.onerror = function () { showToast(session.hostname + ' 连接失败', 'error'); };
+    ws.onerror = function () {
+        // error precedes close; don't double-fire toast — onclose handles final state
+    };
     ws.onclose = function () {
         if (session.heartbeat) { clearInterval(session.heartbeat); session.heartbeat = null; }
         if (session.sysInfoTimer) { clearInterval(session.sysInfoTimer); session.sysInfoTimer = null; }
-        if (!got) showToast(session.hostname + ' 无法连接', 'error');
+        // Never auto-close the tab. Transition to 'disconnected' so the user sees
+        // exactly what happened and chooses: reconnect (Ctrl+R) or close (×).
+        if (!got) {
+            // Handshake never succeeded — can't connect to remote.
+            markSessionDisconnected(session, '无法连接到服务器');
+        } else {
+            // Was connected, now dropped (remote reboot / network loss / sshd restart).
+            markSessionDisconnected(session, '连接已断开（服务器可能重启或网络中断）');
+        }
     };
     session.term.onData(function (data) { if (ws.readyState === 1) ws.send(data); });
     // NOTE: window resize is handled by a single global listener (see init),
@@ -429,15 +483,21 @@ function closeActiveTab() { if (activeIdx >= 0) closeTab(activeIdx); }
 function reconnectTab() {
     if (activeIdx < 0 || !sessions[activeIdx]) return;
     var s = sessions[activeIdx];
-    if (s.ws) s.ws.close();
+    if (s.ws) { try { s.ws.close(); } catch (e) { } s.ws = null; }
     if (s.heartbeat) { clearInterval(s.heartbeat); s.heartbeat = null; }
     if (s.sysInfoTimer) { clearInterval(s.sysInfoTimer); s.sysInfoTimer = null; }
+    s.status = 'connecting';
+    renderTabs();
+    renderStatusBar();
+    if (s.term) { try { s.term.write('\r\n\x1b[33m[正在重连 ' + s.hostname + ' …]\x1b[0m\r\n'); } catch (e) { } }
     showToast('重新连接 ' + s.hostname + '...', 'info');
     obtainToken(s.sshInfo).then(function (res) {
         s.token = res.token;
         persistOpenSessions();
         setTimeout(function () { connectSession(s); }, 200);
-    }).catch(function (err) { showToast('重连失败: ' + (err.message || err), 'error'); });
+    }).catch(function (err) {
+        markSessionDisconnected(s, '重连失败：' + (err.message || err));
+    });
 }
 
 function showAddTab() { document.getElementById('addTabModal').classList.add('show'); document.getElementById('newTabHost').focus(); }
@@ -557,7 +617,9 @@ function cn(v) {
     return s;
 }
 
-// Parse uptime to Chinese form: 天 + 小时 (drop minutes/seconds per UX requirement).
+// Parse uptime to Chinese form: 天 + 小时.
+// Handles: "up 3 days, 4 hours", "up 1 week, 2 days, 5 hours",
+//          "up 1 month, 3 days", "up 5 minutes", "2 days 03:15", etc.
 function fmtUptime(raw) {
     if (!raw) return '未知';
     var s = String(raw).trim();
@@ -565,10 +627,14 @@ function fmtUptime(raw) {
     s = s.replace(/^up\s+/i, '');
 
     var d = 0, h = 0, m = 0;
+    var mo = s.match(/(\d+)\s*(?:month|months|月)/i);
+    var mw = s.match(/(\d+)\s*(?:week|weeks|周)/i);
     var md = s.match(/(\d+)\s*(?:day|days|天)/i);
     var mh = s.match(/(\d+)\s*(?:hour|hours|hr|hrs|小时)/i);
     var mm = s.match(/(\d+)\s*(?:minute|minutes|min|mins|分钟)/i);
-    if (md) d = parseInt(md[1], 10);
+    if (mo) d += parseInt(mo[1], 10) * 30;   // approximation
+    if (mw) d += parseInt(mw[1], 10) * 7;
+    if (md) d += parseInt(md[1], 10);
     if (mh) h = parseInt(mh[1], 10);
     if (mm) m = parseInt(mm[1], 10);
     // Handle "H:MM" fallback from `uptime | sed` output
@@ -581,10 +647,7 @@ function fmtUptime(raw) {
     var parts = [];
     if (d > 0) parts.push(d + '天');
     if (h > 0) parts.push(h + '小时');
-    if (!parts.length) {
-        // uptime < 1 hour: no day/hour info worth showing at our granularity
-        return '不足 1 小时';
-    }
+    if (!parts.length) return '不足 1 小时';
     return parts.join('');
 }
 
@@ -601,11 +664,17 @@ function renderStatusBar() {
         return;
     }
     var s = sessions[activeIdx];
-    hostEl.textContent = s.username + '@' + s.hostname + ':' + s.port;
+    var statusLabel = ({
+        connecting: ' · 连接中…',
+        connected: ' · 已连接',
+        disconnected: ' · 已断开'
+    })[s.status] || '';
+    hostEl.textContent = s.username + '@' + s.hostname + ':' + s.port + statusLabel;
+    hostEl.className = 'status-chip status-chip-' + (s.status || 'connecting');
     fontEl.textContent = '字号 ' + (s.term.options.fontSize || 15);
 
     var d = s._lastMetrics;
-    if (!d) { midEl.innerHTML = ''; return; }
+    if (!d || s.status === 'disconnected') { midEl.innerHTML = ''; return; }
     var mp = pct(d.memUsed, d.memTotal), dp = pct(d.diskUsed, d.diskTotal), cv = parseFloat(d.cpuUsage) || 0;
     var items = [
         { icon: 'activity', label: 'CPU', value: cv.toFixed(0) + '%', cls: pillCls(cv) },
@@ -641,45 +710,43 @@ function renderSidebarInfo() {
     var s = sessions[activeIdx];
     var d = s._lastMetrics;
     if (!d) {
-        el.innerHTML = '<div class="info-block">' +
-            infoRow('主机', s.hostname) +
-            infoRow('端口', s.port) +
-            infoRow('用户', s.username) +
-            '</div>' +
+        el.innerHTML = '<div class="info-block">' + infoRow('主机', s.hostname) + '</div>' +
             '<div class="info-placeholder">等待系统信息…</div>';
         return;
     }
     var mp = pct(d.memUsed, d.memTotal), dp = pct(d.diskUsed, d.diskTotal), cv = parseFloat(d.cpuUsage) || 0;
-    // Static fields read from locked cache (set once on first successful poll).
     var sf = s._staticInfo || {};
-    var coresLabel = (sf.cpuCores && sf.cpuCores !== '未知') ? (sf.cpuCores + ' 核') : '未知';
+    var cpuLine = (sf.cpuModel && sf.cpuModel !== '未知') ? sf.cpuModel : '未知处理器';
+    if (sf.cpuCores && sf.cpuCores !== '未知') cpuLine += ' · ' + sf.cpuCores + ' 核';
+
     var html = '';
+
+    // ── Block 1: 系统概况（主机 / OS / 架构 / 运行时间）
     html += '<div class="info-block">';
     html += infoRow('主机', s.hostname);
-    html += infoRow('端口', s.port);
-    html += infoRow('用户', s.username);
-    html += infoRow('操作系统', sf.os || '未知');
+    html += infoRow('系统', sf.os || '未知');
     html += infoRow('架构', sf.arch || '未知');
-    html += '</div>';
-    html += '<div class="info-block">';
-    html += infoRow('CPU 型号', sf.cpuModel || '未知');
-    html += infoRow('CPU 核数', coresLabel);
-    html += infoRowWithBar('CPU 使用率', cv.toFixed(1) + '%', cv, pillCls(cv));
-    html += '</div>';
-    html += '<div class="info-block">';
-    html += infoRowWithBar('内存', fmtB(d.memUsed) + ' / ' + fmtB(d.memTotal), mp, pillCls(mp));
-    html += infoRowWithBar('磁盘', fmtB(d.diskUsed) + ' / ' + fmtB(d.diskTotal), dp, pillCls(dp));
-    html += infoRow('系统负载', cn(d.load) === '未知' ? '0' : d.load);
-    html += '</div>';
-    html += '<div class="info-block">';
     html += infoRow('运行时间', fmtUptime(d.uptime));
     html += '</div>';
+
+    // ── Block 2: 资源用量（CPU / 内存 / 磁盘 / 负载）
     html += '<div class="info-block">';
-    html += infoRow('下载速率', fmtRate(s._rxRate));
-    html += infoRow('上传速率', fmtRate(s._txRate));
-    html += infoRow('入流量总计', fmtB(d.rxTotal));
-    html += infoRow('出流量总计', fmtB(d.txTotal));
+    html += '<div class="info-subtle" title="' + esc(cpuLine) + '">' + esc(cpuLine) + '</div>';
+    html += infoRowWithBar('CPU', cv.toFixed(1) + '%', cv, pillCls(cv));
+    html += infoRowWithBar('内存', fmtB(d.memUsed) + ' / ' + fmtB(d.memTotal), mp, pillCls(mp));
+    html += infoRowWithBar('磁盘', fmtB(d.diskUsed) + ' / ' + fmtB(d.diskTotal), dp, pillCls(dp));
+    html += infoRow('负载', cn(d.load) === '未知' ? '0' : d.load);
     html += '</div>';
+
+    // ── Block 3: 网络（实时速率 + 累计小字）
+    var downArrow = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M12 5v14M5 12l7 7 7-7"/></svg>';
+    var upArrow   = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M12 19V5M5 12l7-7 7 7"/></svg>';
+    html += '<div class="info-block info-net">';
+    html += '<div class="info-net-row"><span class="info-net-icon down">' + downArrow + '</span><span class="info-net-label">下载</span><span class="info-net-value">' + esc(fmtRate(s._rxRate)) + '</span></div>';
+    html += '<div class="info-net-row"><span class="info-net-icon up">' + upArrow + '</span><span class="info-net-label">上传</span><span class="info-net-value">' + esc(fmtRate(s._txRate)) + '</span></div>';
+    html += '<div class="info-net-total">累计 · ↓ ' + esc(fmtB(d.rxTotal)) + ' · ↑ ' + esc(fmtB(d.txTotal)) + '</div>';
+    html += '</div>';
+
     el.innerHTML = html;
 }
 
@@ -688,7 +755,7 @@ function infoRow(label, value, cls) {
 }
 function infoRowWithBar(label, value, percent, cls) {
     percent = Math.max(0, Math.min(100, percent));
-    return '<div class="info-row"><span class="info-label">' + esc(label) + '</span><span class="info-value ' + (cls || '') + '">' + esc(String(value)) + '</span></div>' +
+    return '<div class="info-row info-row-bar"><span class="info-label">' + esc(label) + '</span><span class="info-value ' + (cls || '') + '">' + esc(String(value)) + '</span></div>' +
         '<div class="info-bar"><div class="info-bar-fill ' + (cls || '') + '" style="width:' + percent + '%"></div></div>';
 }
 
@@ -1324,6 +1391,7 @@ function tryAutoLogin() {
 
 // ==================== Init ====================
 initTheme();
+applyTermThemeCSSVars();   // restore terminal theme colors to CSS vars on page load
 loadProxyConfig();
 renderSidebar();
 initCmdDock();

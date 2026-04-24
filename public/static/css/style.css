@@ -189,8 +189,9 @@ input, textarea { font-family: inherit; }
 /* ==================== Workspace ==================== */
 #workspaceView { flex-direction: column; }
 
-.topbar { height: 48px; flex-shrink: 0; display: flex; align-items: center; gap: 4px; padding: 0 12px; background: var(--topbar); -webkit-backdrop-filter: blur(var(--blur)) saturate(1.5); backdrop-filter: blur(var(--blur)) saturate(1.5); border-bottom: 1px solid var(--brd); position: relative; z-index: 20; }
-.tb-icon { width: 34px; height: 34px; border-radius: var(--rx); display: flex; align-items: center; justify-content: center; color: var(--t2); transition: all var(--tr); }
+/* Main-area header: sits above the terminal only (not spanning sidebar). */
+.main-header { height: 44px; flex-shrink: 0; display: flex; align-items: center; gap: 4px; padding: 0 10px; background: var(--topbar); -webkit-backdrop-filter: blur(var(--blur)) saturate(1.5); backdrop-filter: blur(var(--blur)) saturate(1.5); border-bottom: 1px solid var(--brd); position: relative; z-index: 20; }
+.tb-icon { width: 32px; height: 32px; border-radius: var(--rx); display: flex; align-items: center; justify-content: center; color: var(--t2); transition: all var(--tr); }
 .tb-icon svg { width: 18px; height: 18px; }
 .tb-icon:hover { background: var(--hover); color: var(--c1); transform: translateY(-1px); }
 .tb-icon:active { transform: translateY(0); }
@@ -200,12 +201,26 @@ input, textarea { font-family: inherit; }
 
 .tab-bar { display: flex; align-items: center; gap: 4px; overflow-x: auto; max-width: calc(100% - 280px); padding: 0 6px; }
 .tab-bar::-webkit-scrollbar { height: 0; }
-.ssh-tab { display: flex; align-items: center; gap: 8px; padding: 0 12px 0 14px; height: 34px; background: var(--hover); border: 1px solid var(--brd); border-radius: 8px 8px 6px 6px; cursor: pointer; font-size: 13px; font-weight: 500; color: var(--t2); transition: all var(--tr); white-space: nowrap; max-width: 240px; position: relative; }
-.ssh-tab::before { content: ''; position: absolute; left: 8px; top: 50%; transform: translateY(-50%); width: 7px; height: 7px; border-radius: 50%; background: var(--t3); opacity: 0; transition: all var(--tr); }
+.ssh-tab { display: flex; align-items: center; gap: 8px; padding: 0 12px 0 22px; height: 34px; background: var(--hover); border: 1px solid var(--brd); border-radius: 8px 8px 6px 6px; cursor: pointer; font-size: 13px; font-weight: 500; color: var(--t2); transition: all var(--tr); white-space: nowrap; max-width: 240px; position: relative; }
+.ssh-tab::before { content: ''; position: absolute; left: 8px; top: 50%; transform: translateY(-50%); width: 7px; height: 7px; border-radius: 50%; background: var(--t3); opacity: .8; transition: background var(--tr), box-shadow var(--tr); }
 .ssh-tab:hover:not(.active) { background: var(--inp-solid); border-color: var(--brd-strong); color: var(--t1); transform: translateY(-1px); }
-.ssh-tab.active { background: var(--card-solid); border-color: var(--c1); color: var(--c1); padding-left: 24px; font-weight: 600; box-shadow: 0 -2px 0 var(--c1) inset, 0 3px 10px var(--c1g); z-index: 2; }
-.ssh-tab.active::before { opacity: 1; background: var(--ok); box-shadow: 0 0 6px var(--ok); animation: dotPulse 2s ease-in-out infinite; }
+.ssh-tab.active { background: var(--card-solid); border-color: var(--c1); color: var(--c1); padding-left: 22px; font-weight: 600; box-shadow: 0 -2px 0 var(--c1) inset, 0 3px 10px var(--c1g); z-index: 2; }
+
+/* Connection status LED on every tab (not just active) */
+.ssh-tab.status-connected::before { background: var(--ok); box-shadow: 0 0 4px var(--ok); }
+.ssh-tab.status-connected.active::before { box-shadow: 0 0 6px var(--ok); animation: dotPulse 2s ease-in-out infinite; }
+.ssh-tab.status-connecting::before { background: var(--warn); box-shadow: 0 0 4px var(--warn); animation: dotBlink 1s ease-in-out infinite; }
+.ssh-tab.status-disconnected { opacity: .75; }
+.ssh-tab.status-disconnected .tab-ip { text-decoration: line-through; text-decoration-color: rgba(128,128,128,.4); text-decoration-thickness: 1px; }
+.ssh-tab.status-disconnected::before { background: var(--err); box-shadow: 0 0 4px var(--err); }
+.ssh-tab.status-disconnected.active { border-color: var(--err); color: var(--err); box-shadow: 0 -2px 0 var(--err) inset, 0 3px 10px rgba(255,77,112,.2); }
 @keyframes dotPulse { 0%, 100% { box-shadow: 0 0 6px var(--ok); transform: translateY(-50%) scale(1); } 50% { box-shadow: 0 0 12px var(--ok); transform: translateY(-50%) scale(1.15); } }
+@keyframes dotBlink { 0%, 100% { opacity: .5; } 50% { opacity: 1; } }
+
+/* Status chip in statusbar colored per session state */
+.status-chip.status-chip-connecting { color: var(--warn); }
+.status-chip.status-chip-disconnected { color: var(--err); }
+.status-chip.status-chip-connected { color: var(--t1); }
 .tab-ip { overflow: hidden; text-overflow: ellipsis; }
 .tab-close { width: 20px; height: 20px; display: flex; align-items: center; justify-content: center; border-radius: 4px; color: var(--t3); opacity: .7; transition: all var(--trf); flex-shrink: 0; }
 .tab-close:hover { background: var(--err); color: #fff; opacity: 1; transform: scale(1.12); }
@@ -268,22 +283,42 @@ input, textarea { font-family: inherit; }
 .sidebar-item-drag:active { cursor: grabbing; }
 .sidebar-empty { padding: 14px 4px; color: var(--t3); font-size: 11px; font-style: italic; text-align: center; }
 
-/* Server info panel (Finalshell-style) */
+/* Server info panel (streamlined, 3-block layout) */
 .info-panel { display: flex; flex-direction: column; gap: 10px; }
 .info-block { background: var(--inp); border: 1px solid var(--brd); border-radius: var(--rs); padding: 12px 14px; transition: border-color var(--tr); }
 .info-block:hover { border-color: var(--brd-strong); }
 .info-block + .info-block { margin-top: 10px; }
-.info-row { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; padding: 5px 0; font-size: 13px; }
+
+.info-row { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; padding: 6px 0; font-size: 13px; }
 .info-row + .info-row { border-top: 1px dashed var(--brd); }
-.info-label { color: var(--t3); white-space: nowrap; font-weight: 500; }
-.info-value { color: var(--t1); font-weight: 600; text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 60%; font-variant-numeric: tabular-nums; }
+.info-row-bar + .info-row, .info-row + .info-row-bar { border-top: none; padding-top: 10px; }
+.info-label { color: var(--t3); white-space: nowrap; font-weight: 500; letter-spacing: .2px; }
+.info-value { color: var(--t1); font-weight: 600; text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 62%; font-variant-numeric: tabular-nums; }
 .info-value.warn { color: var(--warn); }
 .info-value.danger { color: var(--err); }
-.info-bar { margin-top: 5px; height: 5px; background: var(--hover); border-radius: 3px; overflow: hidden; }
-.info-bar-fill { height: 100%; background: var(--grad1); border-radius: 3px; transition: width .5s cubic-bezier(.4, 0, .2, 1), background .3s; }
-.info-bar-fill.warn { background: linear-gradient(90deg, var(--warn), #ffdb5b); }
-.info-bar-fill.danger { background: linear-gradient(90deg, var(--err), #ff7080); }
+
+/* CPU model subtitle — dim single line above the CPU bar */
+.info-subtle { font-size: 11px; color: var(--t3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 2px 0 10px; margin-bottom: 2px; border-bottom: 1px dashed var(--brd); letter-spacing: .2px; }
+
+.info-bar { margin-top: 6px; height: 6px; background: var(--hover); border-radius: 3px; overflow: hidden; position: relative; }
+.info-bar-fill { height: 100%; background: var(--grad1); border-radius: 3px; transition: width .55s cubic-bezier(.4, 0, .2, 1), background .3s; box-shadow: 0 0 8px rgba(0, 136, 204, .3); }
+html[data-theme="dark"] .info-bar-fill { box-shadow: 0 0 8px rgba(0, 212, 255, .35); }
+.info-bar-fill.warn { background: linear-gradient(90deg, var(--warn), #ffdb5b); box-shadow: 0 0 8px rgba(227, 149, 0, .35); }
+.info-bar-fill.danger { background: linear-gradient(90deg, var(--err), #ff7080); box-shadow: 0 0 10px rgba(224, 48, 75, .4); }
+
 .info-placeholder { padding: 22px 10px; color: var(--t3); font-size: 11px; text-align: center; line-height: 1.8; }
+
+/* Network block — prominent arrows and rate, compact totals below */
+.info-block.info-net { padding: 10px 14px 12px; }
+.info-net-row { display: flex; align-items: center; gap: 10px; padding: 6px 0; }
+.info-net-row + .info-net-row { border-top: 1px dashed var(--brd); }
+.info-net-icon { flex-shrink: 0; width: 26px; height: 26px; border-radius: 50%; display: flex; align-items: center; justify-content: center; }
+.info-net-icon svg { width: 13px; height: 13px; }
+.info-net-icon.down { background: var(--c1g); color: var(--c1); }
+.info-net-icon.up { background: var(--c2g); color: var(--c2); }
+.info-net-label { flex: 1; color: var(--t3); font-size: 12px; font-weight: 500; }
+.info-net-value { color: var(--t1); font-weight: 700; font-size: 14px; font-variant-numeric: tabular-nums; letter-spacing: .2px; }
+.info-net-total { margin-top: 10px; padding-top: 8px; border-top: 1px dashed var(--brd); font-size: 11px; color: var(--t3); text-align: center; font-variant-numeric: tabular-nums; letter-spacing: .3px; }
 
 /* Script add form (inline in sidebar) */
 .script-form { display: none; flex-direction: column; gap: 6px; padding: 10px; margin: 4px 0 8px; background: var(--inp); border: 1px dashed var(--brd-strong); border-radius: var(--rs); animation: fadeIn .2s ease; }
