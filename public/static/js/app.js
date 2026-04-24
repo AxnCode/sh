@@ -814,6 +814,8 @@ function renderSidebarScripts() {
             'onclick="runScriptByIdx(' + i + ')" title="' + esc(b.cmd) + '">' +
             '<span class="sidebar-item-drag" title="拖拽排序">⋮⋮</span>' +
             '<div class="sidebar-item-main">' + esc(b.name) + '</div>' +
+            '<button type="button" class="sidebar-item-edit" onclick="event.stopPropagation();editScript(' + i + ')" title="编辑" aria-label="编辑">' +
+            '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="11" height="11"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg></button>' +
             '<button type="button" class="sidebar-item-del" onclick="event.stopPropagation();delScript(' + i + ')" title="删除" aria-label="删除">' +
             '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="11" height="11"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>' +
             '</div>';
@@ -836,14 +838,31 @@ function delScript(i) {
     renderSidebarScripts();
     showToast('已删除', 'info');
 }
+var _editingScriptIdx = null;
+
+function editScript(i) {
+    var list = loadScripts();
+    var b = list[i]; if (!b) return;
+    _editingScriptIdx = i;
+    var f = document.getElementById('scriptForm');
+    f.classList.add('show');
+    document.getElementById('scriptFormTitle').textContent = '编辑命令';
+    document.getElementById('scriptFormName').value = b.name;
+    document.getElementById('scriptFormCmd').value = b.cmd;
+    setTimeout(function () { document.getElementById('scriptFormName').focus(); }, 50);
+}
 function toggleScriptForm(forceState) {
     var f = document.getElementById('scriptForm');
     var show = forceState === undefined ? !f.classList.contains('show') : forceState;
     f.classList.toggle('show', show);
     if (show) {
+        _editingScriptIdx = null;
+        document.getElementById('scriptFormTitle').textContent = '添加命令';
         document.getElementById('scriptFormName').value = '';
         document.getElementById('scriptFormCmd').value = '';
         setTimeout(function () { document.getElementById('scriptFormName').focus(); }, 50);
+    } else {
+        _editingScriptIdx = null;
     }
 }
 function submitScriptForm() {
@@ -851,11 +870,16 @@ function submitScriptForm() {
     var cmd = document.getElementById('scriptFormCmd').value.trim();
     if (!name || !cmd) { showToast('名称和命令不能为空', 'error'); return; }
     var list = loadScripts();
-    list.unshift({ name: name, cmd: cmd });  // 新建置顶
+    if (_editingScriptIdx !== null) {
+        list[_editingScriptIdx] = { name: name, cmd: cmd };
+        showToast('命令已更新', 'success');
+    } else {
+        list.unshift({ name: name, cmd: cmd });
+        showToast('命令已保存', 'success');
+    }
     saveScripts(list);
     renderSidebarScripts();
     toggleScriptForm(false);
-    showToast('命令已保存', 'success');
 }
 
 // ---- Drag-sort ----

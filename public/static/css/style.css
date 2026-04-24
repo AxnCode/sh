@@ -275,6 +275,9 @@ input, textarea { font-family: inherit; }
 .sidebar-item.drag-over { border-top: 2px solid var(--c1); padding-top: 5px; }
 .sidebar-item-main { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sidebar-item-sub { color: var(--t3); font-size: 11px; }
+.sidebar-item-edit { width: 20px; height: 20px; display: none; align-items: center; justify-content: center; border-radius: 3px; color: var(--t3); flex-shrink: 0; transition: all var(--trf); }
+.sidebar-item:hover .sidebar-item-edit { display: flex; }
+.sidebar-item-edit:hover { background: var(--c1g); color: var(--c1); transform: scale(1.1); }
 .sidebar-item-del { width: 20px; height: 20px; display: none; align-items: center; justify-content: center; border-radius: 3px; color: var(--t3); flex-shrink: 0; transition: all var(--trf); }
 .sidebar-item:hover .sidebar-item-del { display: flex; }
 .sidebar-item-del:hover { background: var(--err); color: #fff; transform: scale(1.1); }
@@ -320,7 +323,8 @@ html[data-theme="dark"] .info-bar-fill { box-shadow: 0 0 8px rgba(0, 212, 255, .
 .info-net-value { color: var(--t1); font-weight: 700; font-size: 14px; font-variant-numeric: tabular-nums; letter-spacing: .2px; }
 .info-net-total { margin-top: 10px; padding-top: 8px; border-top: 1px dashed var(--brd); font-size: 11px; color: var(--t3); text-align: center; font-variant-numeric: tabular-nums; letter-spacing: .3px; }
 
-/* Script add form (inline in sidebar) */
+/* Script add/edit form (inline in sidebar) */
+.script-form-title { font-size: 11px; font-weight: 600; color: var(--t2); letter-spacing: .3px; }
 .script-form { display: none; flex-direction: column; gap: 6px; padding: 10px; margin: 4px 0 8px; background: var(--inp); border: 1px dashed var(--brd-strong); border-radius: var(--rs); animation: fadeIn .2s ease; }
 .script-form.show { display: flex; }
 .script-form input, .script-form textarea { padding: 7px 9px; background: var(--inp-solid); border: 1px solid var(--brd); border-radius: var(--rx); font-size: 11px; color: var(--t1); outline: none; transition: all var(--tr); }
